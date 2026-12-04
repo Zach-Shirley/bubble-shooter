@@ -1,0 +1,282 @@
+import './style.css';
+import { BOMB, Board, R, WIDTH, bestShot, type ShotResult } from './engine';
+import { getPrefs, setMusic, setPlaying, setSfx, sfx, unlock } from './audio';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const cv = $<HTMLCanvasElement>('scene');
+const g = cv.getContext('2d')!;
+const KEY = 'bubble-shooter';
+const best = {
+  get score() { return Number(localStorage.getItem(`${KEY}.best`) || 0); }, set score(v: number) { localStorage.setItem(`${KEY}.best`, String(v)); },
+  get level() { return Number(localStorage.getItem(`${KEY}.bestLevel`) || 0); }, set level(v: number) { localStorage.setItem(`${KEY}.bestLevel`, String(v)); },
+};
+
+type State = 'menu' | 'play' | 'paused' | 'over';
+let state = 'menu' as State;
+let board = new Board(11, 1);
+let demo = true;
+let totalScore = 0;          // score carried across levels
+let angle = 0, aimKey = 0;
+let shot: { path: { x: number; y: number }[]; seg: number; x: number; y: number; c: number; row: number; col: number } | null = null;
+let W = 0, H = 0, dpr = 1, K = 20, ox = 0, oy = 0, clock = 0, last = performance.now(), demoWait = 0, shake = 0;
+const pops: { x: number; y: number; c: number; t: number }[] = [];
+const falls: { x: number; y: number; vy: number; vx: number; c: number }[] = [];
+const texts: { x: number; y: number; s: string; t: number }[] = [];
+const WORLD_H = () => board.shooter().y + 2.2;
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  const top = 62;
+  K = Math.min((W - 16) / (WIDTH + 1), (H - top - 8) / WORLD_H());
+  ox = (W - WIDTH * K) / 2; oy = top + Math.max(0, (H - top - 8 - WORLD_H() * K) / 2);
+}
+addEventListener('resize', resize); resize();
+const sx = (x: number) => ox + x * K, sy = (y: number) => oy + y * K;
+
+// ---------- drawing ----------
+const COLORS = ['#ff5f8f', '#ffd166', '#5ad1ff', '#6fe39a', '#b48cff', '#ff9a4d'];
+const DARK = ['#c23a68', '#d9a530', '#2a9fd0', '#3aae69', '#8058d6', '#d06a20'];
+function symbol(i: number, x: number, y: number, r: number) {
+  // a small shape inside each colour, so colours can be told apart without colour
+  g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath();
+  if (i === 0) { g.moveTo(x, y + r * 0.35); g.bezierCurveTo(x - r * 0.6, y - r * 0.05, x - r * 0.3, y - r * 0.5, x, y - r * 0.2); g.bezierCurveTo(x + r * 0.3, y - r * 0.5, x + r * 0.6, y - r * 0.05, x, y + r * 0.35); }
+  else if (i === 1) { for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.18 : r * 0.42; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } }
+  else if (i === 2) { g.moveTo(x, y - r * 0.42); g.quadraticCurveTo(x + r * 0.38, y + r * 0.05, x, y + r * 0.32); g.quadraticCurveTo(x - r * 0.38, y + r * 0.05, x, y - r * 0.42); }
+  else if (i === 3) { g.ellipse(x, y, r * 0.18, r * 0.4, 0.7, 0, 7); }
+  else if (i === 4) { g.moveTo(x, y - r * 0.4); g.lineTo(x + r * 0.32, y); g.lineTo(x, y + r * 0.4); g.lineTo(x - r * 0.32, y); }
+  else { g.arc(x, y, r * 0.24, 0, 7); }
+  g.closePath(); g.fill();
+}
+function bubble(x: number, y: number, c: number, scale = 1, alpha = 1) {
+  const r = R * K * 0.96 * scale;
+  g.globalAlpha = alpha;
+  if (c === BOMB) {
+    g.fillStyle = '#2a2440'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = '#ffb347'; g.lineWidth = Math.max(2, r * 0.12); g.beginPath(); g.arc(x, y, r * 0.86, 0, 7); g.stroke();
+    g.font = `${Math.round(r * 1.1)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('💣', x, y + r * 0.05);
+    g.globalAlpha = 1; return;
+  }
+  const grd = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.25, COLORS[c]); grd.addColorStop(1, DARK[c]);
+  g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  symbol(c, x, y + r * 0.08, r);
+  g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.ellipse(x - r * 0.38, y - r * 0.45, r * 0.22, r * 0.13, -0.6, 0, 7); g.fill();
+  g.globalAlpha = 1;
+}
+function draw() {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#241b4a'); bg.addColorStop(1, '#4a2a6e');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // soft hills
+  g.fillStyle = 'rgba(255,140,220,0.08)'; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 20) g.lineTo(x, H * 0.82 + Math.sin(x / 90 + 1) * 24); g.lineTo(W, H); g.fill();
+  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + 0.2 * Math.abs(Math.sin(clock * 0.8 + i))})`; g.fillRect(((i * 7919) % 1000) / 1000 * W, ((i * 104729) % 1000) / 1000 * H * 0.7, 2, 2); }
+  g.save();
+  if (shake > 0) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  // playfield
+  g.fillStyle = 'rgba(20, 12, 44, 0.55)'; g.beginPath(); g.roundRect(sx(0) - 6, sy(0) - 6, WIDTH * K + 12, WORLD_H() * K + 6, 18); g.fill();
+  g.fillStyle = 'rgba(255, 143, 208, 0.5)'; g.fillRect(sx(0) - 6, sy(0) - 6, WIDTH * K + 12, 5);
+  // danger line
+  const dy = sy(board.dangerY + R * 0.2);
+  const near = board.lowestRow() >= 15 - 3;
+  g.strokeStyle = near ? `rgba(255, 90, 120, ${0.6 + 0.4 * Math.sin(clock * 8)})` : 'rgba(255,255,255,0.25)'; g.lineWidth = 2; g.setLineDash([8, 8]);
+  g.beginPath(); g.moveTo(sx(0), dy); g.lineTo(sx(WIDTH), dy); g.stroke(); g.setLineDash([]);
+  // bubbles
+  for (let r = 0; r < board.grid.length; r++) for (let c = 0; c < board.rowLen(r); c++) {
+    const v = board.get(r, c); if (v == null) continue;
+    const p = board.pos(r, c);
+    bubble(sx(p.x), sy(p.y), v);
+  }
+  for (const p of pops) bubble(p.x, p.y, p.c, 1 + p.t * 0.6, Math.max(0, 1 - p.t));
+  for (const f of falls) bubble(f.x, f.y, f.c, 1, 0.9);
+  // aim guide
+  const sh = board.shooter();
+  if ((state === 'play' && !shot) || demo) {
+    const land = board.trace(angle);
+    if (land) {
+      g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 3; g.setLineDash([2, 10]); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(sx(land.path[0].x), sy(land.path[0].y));
+      for (const p of land.path.slice(1)) g.lineTo(sx(p.x), sy(p.y));
+      g.lineDashOffset = -clock * 30; g.stroke(); g.setLineDash([]);
+      const lp = board.pos(land.row, land.col);
+      g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 2; g.beginPath(); g.arc(sx(lp.x), sy(lp.y), R * K * 0.9, 0, 7); g.stroke();
+    }
+  }
+  // shooter
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.beginPath(); g.arc(sx(sh.x), sy(sh.y), R * K * 1.6, 0, 7); g.fill();
+  g.save(); g.translate(sx(sh.x), sy(sh.y)); g.rotate(angle);
+  g.fillStyle = '#ff8fd0'; g.beginPath(); g.roundRect(-R * K * 0.35, -R * K * 2.3, R * K * 0.7, R * K * 1.4, 6); g.fill();
+  g.restore();
+  if (!shot) bubble(sx(sh.x), sy(sh.y), board.current);
+  // next bubble and the row countdown
+  const nx = sx(sh.x - 4.2), ny = sy(sh.y + 0.4);
+  g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `700 ${Math.max(10, K * 0.55)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.fillText('NEXT', nx, ny - R * K * 1.25);
+  bubble(nx, ny, board.next, 0.8);
+  const dots = board.missesToPush, left = board.missLeft;
+  for (let i = 0; i < dots; i++) {
+    g.fillStyle = i < left ? 'rgba(255,255,255,0.7)' : 'rgba(255,90,120,0.8)';
+    g.beginPath(); g.arc(sx(sh.x + 3) + i * K * 0.7, sy(sh.y + 0.3), K * 0.2, 0, 7); g.fill();
+  }
+  if (shot) bubble(sx(shot.x), sy(shot.y), shot.c);
+  for (const t of texts) {
+    g.globalAlpha = Math.max(0, 1 - t.t); g.fillStyle = '#fff'; g.font = `900 ${Math.max(14, K * 0.9)}px system-ui, sans-serif`; g.textAlign = 'center';
+    g.fillText(t.s, t.x, t.y - t.t * 30); g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+// ---------- loop ----------
+function frame(now: number) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+  if (shake > 0) shake = Math.max(0, shake - dt * 40);
+  for (const p of pops) p.t += dt * 3.5;
+  while (pops.length && pops[0].t >= 1) pops.shift();
+  for (const f of falls) { f.vy += 1600 * dt * K / 30; f.y += f.vy * dt; f.x += f.vx * dt; }
+  for (let i = falls.length - 1; i >= 0; i--) if (falls[i].y > H + 60) falls.splice(i, 1);
+  for (const t of texts) t.t += dt * 0.9;
+  while (texts.length && texts[0].t >= 1) texts.shift();
+  if (state === 'play' || demo) {
+    if (state === 'play' && aimKey) angle = Math.max(-1.4, Math.min(1.4, angle + aimKey * dt * 1.4));
+    if (shot) moveShot(dt);
+    else if (demo) { demoWait -= dt; const target = bestShot(board, 41); angle += (target - angle) * Math.min(1, dt * 4); if (demoWait <= 0) { fire(); demoWait = 1.1; } }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+function fire() {
+  if (shot || board.over) return;
+  const land = board.trace(angle); if (!land) return;
+  const sh = board.shooter();
+  shot = { path: land.path, seg: 0, x: sh.x, y: sh.y, c: board.current, row: land.row, col: land.col };
+  if (!demo) sfx('fire');
+}
+function moveShot(dt: number) {
+  if (!shot) return;
+  let dist = 34 * dt;
+  while (dist > 0 && shot) {
+    const tgt = shot.path[shot.seg + 1];
+    if (!tgt) { land(); return; }
+    const dx = tgt.x - shot.x, dy = tgt.y - shot.y, d = Math.hypot(dx, dy);
+    if (d <= dist) { shot.x = tgt.x; shot.y = tgt.y; shot.seg++; dist -= d; }
+    else { shot.x += dx / d * dist; shot.y += dy / d * dist; dist = 0; }
+  }
+}
+function land() {
+  if (!shot) return;
+  const { row, col } = shot; shot = null;
+  const res = board.place(row, col);
+  handle(res);
+}
+function handle(res: ShotResult) {
+  const quiet = demo;
+  if (!res.popped.length) { if (!quiet) sfx('stick'); }
+  res.popped.forEach((p, i) => { const q = board.pos(p.row, p.col); pops.push({ x: sx(q.x), y: sy(q.y), c: p.c, t: -i * 0.04 }); if (!quiet) setTimeout(() => sfx('pop', i), i * 35); });
+  if (res.popped.some(p => p.c === BOMB) && !quiet) { sfx('bomb'); shake = 10; }
+  res.dropped.forEach((p, i) => { const q = board.pos(p.row, p.col); falls.push({ x: sx(q.x), y: sy(q.y), vy: -60 - Math.random() * 80, vx: (Math.random() - 0.5) * 80, c: p.c }); if (!quiet && i < 8) setTimeout(() => sfx('drop', i), 120 + i * 40); });
+  if (res.points && !quiet) { const q = board.pos(res.row, res.col); texts.push({ x: sx(q.x), y: sy(q.y), s: `+${res.points}`, t: 0 }); }
+  if (res.pushed) { if (!quiet) sfx('push'); shake = Math.max(shake, 6); }
+  else if (!res.popped.length && board.missLeft === 1 && !quiet) sfx('warn');
+  if (demo) { if (res.over || res.cleared) board = new Board((Math.random() * 1e9) | 0, 1 + Math.floor(Math.random() * 3)); return; }
+  hud();
+  if (res.cleared) {
+    const bonus = 500 + board.level * 250;
+    totalScore += board.score + bonus;
+    sfx('clear'); banner(`Board clear! +${bonus}`);
+    const lv = board.level + 1;
+    board = new Board((Math.random() * 1e9) | 0, lv); resize();
+    setTimeout(() => banner(`Level ${lv}`), 1500);
+    hud();
+  } else if (res.over) gameOver();
+}
+const score = () => totalScore + board.score;
+function hud() { $('h-score').textContent = score().toLocaleString(); $('h-level').textContent = String(board.level); }
+function banner(text: string) { const b = $('banner'); b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+
+// ---------- states ----------
+function start() {
+  demo = false; totalScore = 0; board = new Board((Math.random() * 1e9) | 0, 1); shot = null; angle = 0;
+  pops.length = 0; falls.length = 0; texts.length = 0; resize();
+  state = 'play'; hideAll(); $('hud').hidden = false; setPlaying(true); hud();
+  banner('Level 1');
+}
+function gameOver() {
+  state = 'over'; setPlaying(false); sfx('over');
+  const s = score(), prev = best.score, rec = s > prev;
+  if (rec) best.score = s;
+  if (board.level > best.level) best.level = board.level;
+  setTimeout(() => {
+    $('end-title').textContent = rec && prev ? 'New high score!' : 'Game over';
+    $('end-score').textContent = s.toLocaleString();
+    $('end-text').textContent = `You reached level ${board.level}. ` + (rec ? (prev ? `Beat your old best of ${prev.toLocaleString()}!` : 'Your first high score!') : prev ? `High score ${prev.toLocaleString()}.` : 'Tip: join 3 of a colour, and bank shots off the walls.');
+    $('hud').hidden = true; show('end');
+  }, 900);
+}
+function saveRun() { if (demo) return; const s = score(); if (s > best.score) best.score = s; if (board.level > best.level) best.level = board.level; }
+function pause() { if (state !== 'play') return; state = 'paused'; setPlaying(false); show('paused'); (document.activeElement as HTMLElement | null)?.blur(); }
+function resume() { if (state !== 'paused') return; state = 'play'; hideAll(); setPlaying(true); last = performance.now(); }
+const OVERLAYS = ['menu', 'how', 'paused', 'end'];
+function show(id: string) { for (const o of OVERLAYS) $(o).hidden = o !== id; $(id).querySelector<HTMLElement>('.btn.primary')?.focus({ preventScroll: true }); }
+function hideAll() { for (const o of OVERLAYS) $(o).hidden = true; }
+function syncToggles() { const p = getPrefs(); $('music-btn').setAttribute('aria-pressed', String(p.music)); $('sfx-btn').setAttribute('aria-pressed', String(p.sfx)); }
+function openMenu() {
+  state = 'menu'; demo = true; setPlaying(false); shot = null;
+  board = new Board((Math.random() * 1e9) | 0, 2); resize();
+  $('hud').hidden = true;
+  $('records').textContent = best.score ? `High score ${best.score.toLocaleString()} · best level ${best.level}` : '';
+  syncToggles(); show('menu');
+}
+
+const click = (id: string, fn: () => void) => $(id).addEventListener('click', () => { unlock(); sfx('click'); fn(); });
+click('play', start);
+click('how-btn', () => show('how'));
+click('how-close', () => { localStorage.setItem(`${KEY}.seenHow`, '1'); openMenu(); });
+click('pause', pause);
+click('resume', resume);
+click('restart', () => { saveRun(); start(); });
+click('quit', () => { saveRun(); openMenu(); });
+click('end-primary', start);
+click('end-secondary', openMenu);
+click('music-btn', () => { setMusic(!getPrefs().music); syncToggles(); });
+click('sfx-btn', () => { setSfx(!getPrefs().sfx); syncToggles(); });
+
+// pointer: aim while moving / dragging, fire on release; tap the NEXT bubble to swap
+function aimAt(px: number, py: number) {
+  const sh = board.shooter();
+  const wx = (px - ox) / K, wy = (py - oy) / K;
+  const a = Math.atan2(wx - sh.x, sh.y - wy);
+  if (wy < sh.y - 0.5) angle = Math.max(-1.4, Math.min(1.4, a));
+}
+function onNext(px: number, py: number) { const sh = board.shooter(); return Math.hypot(px - sx(sh.x - 4.2), py - sy(sh.y + 0.4)) < K * 1.4; }
+function onShooter(px: number, py: number) { const sh = board.shooter(); return Math.hypot(px - sx(sh.x), py - sy(sh.y)) < K * 1.6; }
+let pressing = false;
+cv.addEventListener('pointermove', e => { if (state === 'play' && (e.pointerType === 'mouse' || pressing)) aimAt(e.clientX, e.clientY); });
+cv.addEventListener('pointerdown', e => {
+  unlock(); if (state !== 'play') return;
+  if (onNext(e.clientX, e.clientY) || onShooter(e.clientX, e.clientY)) { board.swap(); sfx('swap'); return; }
+  pressing = true; aimAt(e.clientX, e.clientY);
+});
+cv.addEventListener('pointerup', e => {
+  if (!pressing || state !== 'play') { pressing = false; return; }
+  pressing = false; aimAt(e.clientX, e.clientY); fire();
+});
+cv.addEventListener('pointercancel', () => { pressing = false; });
+addEventListener('keydown', e => {
+  unlock();
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') return pause(); if (state === 'paused') return resume(); if (!$('how').hidden) return openMenu(); }
+  if (state !== 'play') { if (state === 'over' && e.code === 'Enter' && document.activeElement === document.body) start(); return; }
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') { aimKey = -1; e.preventDefault(); }
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') { aimKey = 1; e.preventDefault(); }
+  if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') && !e.repeat) { e.preventDefault(); fire(); }
+  if ((e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat && !shot) { board.swap(); sfx('swap'); }
+});
+addEventListener('keyup', e => { if ((e.code === 'ArrowLeft' || e.code === 'KeyA') && aimKey < 0) aimKey = 0; if ((e.code === 'ArrowRight' || e.code === 'KeyD') && aimKey > 0) aimKey = 0; });
+addEventListener('blur', () => { aimKey = 0; pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+(window as unknown as Record<string, unknown>).__bubbles = { get state() { return state; }, get board() { return board; }, get angle() { return angle; }, get shot() { return shot; }, get layout() { return { K, ox, oy }; }, bestShot: () => bestShot(board), score };
+
+if (!localStorage.getItem(`${KEY}.seenHow`)) { openMenu(); show('how'); } else openMenu();
+requestAnimationFrame(frame);

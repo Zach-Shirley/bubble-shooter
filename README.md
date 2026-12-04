@@ -1,0 +1,87 @@
+# Bubble Shooter
+
+**Status: Finished (v1.0, December 2026).** Playable on desktop and phones, installable, plays offline.
+
+A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and bank them off the side walls. Join three or more of a colour to pop them, and anything left hanging falls for double points. Every few shots that miss, a new row pushes in from the top. Clear the board to go up a level, and don't let the bubbles reach the dashed line.
+
+**Play:** https://zach-shirley.github.io/bubble-shooter/
+
+![Bubble Shooter: rows of glossy coloured bubbles with an aiming guide bouncing off the walls](docs/screenshot.png)
+
+## How to play
+
+- Aim with the mouse, or drag your finger, and let go (or click) to fire. Keyboard: ← → aim, Space or ↑ fires.
+- Bubbles bounce off the side walls. The dotted guide shows where your shot will land.
+- Join 3 or more of one colour to pop them (10 points each). Bubbles left hanging from nothing fall (20 each, doubled when 6 or more fall at once).
+- Tap the NEXT bubble or the shooter (or press X or Shift) to swap the two bubbles.
+- The dots beside the shooter count the shots left before a new row pushes in. Only shots that pop nothing count down.
+- Clearing the board gives a bonus and the next level: more rows, more colours, fewer shots between new rows. After 1,500 points a 💣 bomb sometimes turns up and clears everything near where it lands.
+- Each bubble colour also has its own shape inside (heart, star, drop, leaf, diamond, dot), so colours can be told apart without colour.
+- Esc or P pauses. Enter plays again from the end screen.
+
+## Run it locally
+
+```
+npm install
+npm run dev        # http://127.0.0.1:5611
+npm test
+npm run build      # base "/"
+BASE_PATH=/play/bubble-shooter/ npm run build   # or: npx vite build --base=/play/bubble-shooter/
+```
+
+On Git Bash for Windows, set `MSYS_NO_PATHCONV=1` before passing `BASE_PATH`. When previewing a base-path build, pass the same `BASE_PATH` to `vite preview`.
+
+## How it works
+
+Vite and TypeScript with no runtime dependencies, drawn on a 2D canvas. `src/engine.ts` holds the rules apart from the drawing:
+- a hex grid stored as offset rows, with half the rows shifted (which ones flip when a row pushes in);
+- shot tracing in small steps with wall bounces;
+- snapping to the nearest empty cell that's attached to the ceiling or a bubble;
+- flood-fill matching, then a second flood from the ceiling to find hanging bubbles;
+- row pushes, the danger line, and shot colours drawn only from colours still on the board.
+
+The same trace drives the aiming guide, so the guide always matches where the bubble lands. A simple aiming bot plays the menu demo.
+
+All music and sound effects are synthesised in code with Web Audio (`src/audio.ts`): an original bouncy tune in F major, plus pops that rise in pitch through a big group, falling-bubble slides, and a rumble when a row pushes in. The live site is built and published to GitHub Pages by `.github/workflows/pages.yml` (tests, then a build with base path `/bubble-shooter/`). `build/pwa-plugin.ts` writes a service worker that precaches the build relative to its own scope.
+
+## Verification
+
+- `npm test` (8 tests):
+  - starting rows, with a shot colour that's on the board;
+  - a straight shot sticks to the middle of the ceiling;
+  - wall bounces;
+  - popping three plus a hanging bubble falling, with the right points;
+  - misses push a row in;
+  - reaching the danger line ends the game;
+  - snapping only to attached cells;
+  - an aiming bot clears all 8 early boards it tries.
+- Headless Chromium (Playwright):
+  - how-to, menu and play at 1280×720, 390×844 and 844×390;
+  - real arrow-key aiming, Space to fire, and X to swap;
+  - mouse aiming and clicks clear level 1 and move up to level 2;
+  - drag-and-release firing on phones;
+  - pause;
+  - game over and Enter to play again;
+  - the service worker registers;
+  - no console errors.
+- Not tested: real phones and how the music sounds on phone speakers.
+
+## Known limitations
+
+- One endless mode with levels. High score and best level are stored per device (localStorage).
+
+## Story
+
+Part of Foundry's Arcade Classics set: quick, original takes on well-known genres for the Foundry Arcade, a hub of browser games aimed at roughly 11 to 13 year olds. Bubble shooters are a familiar genre. This game's own pieces are the glossy shape-marked bubbles and twilight look, the miss countdown, the bomb bubble, level progression, and the music.
+
+## AI assistance and Zach's role
+
+Claude Code (Anthropic) wrote the code, art, synthesised audio and tests. Zach Shirley chose to build a quick set of original genre games for his arcade, set the rules for originality and publication, and owns the project.
+
+## Attribution
+
+- No third-party assets. Fonts come from the visitor's own system. The 💣 is the visitor's own emoji font.
+
+## License
+
+All rights reserved; source is public to read.

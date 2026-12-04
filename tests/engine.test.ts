@@ -1,0 +1,60 @@
+import { describe, it, expect } from 'vitest';
+import { Board, COLS, ROWS_MAX, R, WIDTH, bestShot } from '../src/engine';
+
+function empty(seed = 1) { const b = new Board(seed); b.grid = []; return b; }
+describe('Bubble Shooter', () => {
+  it('starts with rows of bubbles and a shooter colour that is on the board', () => {
+    const b = new Board(3);
+    expect(b.grid.length).toBe(5);
+    expect(b.colorsLeft()).toContain(b.current);
+  });
+  it('a straight-up shot into an empty board sticks to the ceiling in the middle', () => {
+    const b = empty();
+    const land = b.trace(0)!;
+    expect(land.row).toBe(0); expect(land.col).toBe(Math.floor(COLS / 2));
+  });
+  it('a shot bounces off the side wall', () => {
+    const b = empty();
+    const land = b.trace(-1.1)!;
+    expect(land.path.some(p => p.x === R)).toBe(true);
+    expect(land.row).toBe(0);
+  });
+  it('three of a colour pop, and bubbles hanging below them fall', () => {
+    const b = empty();
+    b.grid = [[0, 0, null, null, null, null, null, null, null, null, null], [1, null, null, null, null, null, null, null, null, null, null]];
+    // row 1 col 0 (shifted row) hangs from row 0 cols 0 and 1
+    b.current = 0;
+    const res = b.place(0, 2);
+    expect(res.popped.length).toBe(3);
+    expect(res.dropped.length).toBe(1);
+    expect(b.count()).toBe(0); expect(res.cleared).toBe(true);
+    expect(res.points).toBe(30 + 20);
+  });
+  it('misses push a new row in from the top', () => {
+    const b = new Board(5); const rows = b.grid.length;
+    for (let i = 0; i < b.missesToPush; i++) { b.current = 7; b.place(b.grid.length, 0); }
+    expect(b.grid.length).toBeGreaterThanOrEqual(rows + 1);
+  });
+  it('bubbles reaching the danger line end the game', () => {
+    const b = empty();
+    for (let r = 0; r < ROWS_MAX; r++) b.grid.push(Array.from({ length: COLS }, (_, c) => (c < b.rowLen(r) ? (r + c) % 5 : null)));
+    b.current = 9;
+    const res = b.place(ROWS_MAX, 0);
+    expect(res.over).toBe(true); expect(b.over).toBe(true);
+  });
+  it('snapping only picks cells attached to something', () => {
+    const b = empty();
+    expect(b.snap(WIDTH / 2, 6)).toBeNull();
+    expect(b.snap(WIDTH / 2, 1)!.row).toBe(0);
+  });
+  it('an aiming bot clears boards and scores on early levels', () => {
+    let cleared = 0, total = 0;
+    for (let s = 1; s <= 8; s++) {
+      const b = new Board(s * 31, 1);
+      for (let i = 0; i < 120 && !b.over; i++) { const r = b.fire(bestShot(b)); if (r?.cleared) { cleared++; break; } }
+      total += b.score;
+    }
+    console.log('bot cleared', cleared, '/ 8, avg score', Math.round(total / 8));
+    expect(cleared).toBeGreaterThanOrEqual(4);
+  }, 60000);
+});
