@@ -1,6 +1,6 @@
 # Bubble Shooter
 
-**Status: Finished (v1.0, December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: Finished (v1.1, December 2026).** Playable on desktop and phones, installable, plays offline.
 
 A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and bank them off the side walls. Join three or more of a colour to pop them, and anything left hanging falls for double points. Every few shots that miss, a new row pushes in from the top. Clear the board to go up a level, and don't let the bubbles reach the dashed line.
 
@@ -64,6 +64,11 @@ All music and sound effects are synthesised in code with Web Audio (`src/audio.t
   - game over and Enter to play again;
   - the service worker registers;
   - no console errors.
+- A separate AI play-test of the live game covered mouse, keys and touch, level clears, game over, pause and saving. Fixed in v1.1:
+  - tapping the shooter while a bubble was flying swapped the colour that landed (now ignored mid-flight);
+  - Enter during the short game-over pause started a hidden new game under the Game over panel (Enter now waits for the panel);
+  - Esc on the first How to play screen didn't remember it was seen;
+  - a first high score now says "New high score!", and the level banner no longer covers the top bubbles.
 - Not tested: real phones and how the music sounds on phone speakers.
 
 ## Known limitations

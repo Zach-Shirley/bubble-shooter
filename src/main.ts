@@ -207,7 +207,7 @@ function gameOver() {
   if (rec) best.score = s;
   if (board.level > best.level) best.level = board.level;
   setTimeout(() => {
-    $('end-title').textContent = rec && prev ? 'New high score!' : 'Game over';
+    $('end-title').textContent = rec ? 'New high score!' : 'Game over';
     $('end-score').textContent = s.toLocaleString();
     $('end-text').textContent = `You reached level ${board.level}. ` + (rec ? (prev ? `Beat your old best of ${prev.toLocaleString()}!` : 'Your first high score!') : prev ? `High score ${prev.toLocaleString()}.` : 'Tip: join 3 of a colour, and bank shots off the walls.');
     $('hud').hidden = true; show('end');
@@ -254,7 +254,7 @@ let pressing = false;
 cv.addEventListener('pointermove', e => { if (state === 'play' && (e.pointerType === 'mouse' || pressing)) aimAt(e.clientX, e.clientY); });
 cv.addEventListener('pointerdown', e => {
   unlock(); if (state !== 'play') return;
-  if (onNext(e.clientX, e.clientY) || onShooter(e.clientX, e.clientY)) { board.swap(); sfx('swap'); return; }
+  if (onNext(e.clientX, e.clientY) || onShooter(e.clientX, e.clientY)) { if (!shot) { board.swap(); sfx('swap'); } return; }
   pressing = true; aimAt(e.clientX, e.clientY);
 });
 cv.addEventListener('pointerup', e => {
@@ -264,8 +264,8 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('pointercancel', () => { pressing = false; });
 addEventListener('keydown', e => {
   unlock();
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') return pause(); if (state === 'paused') return resume(); if (!$('how').hidden) return openMenu(); }
-  if (state !== 'play') { if (state === 'over' && e.code === 'Enter' && document.activeElement === document.body) start(); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') return pause(); if (state === 'paused') return resume(); if (!$('how').hidden) { localStorage.setItem(`${KEY}.seenHow`, '1'); return openMenu(); } }
+  if (state !== 'play') { if (state === 'over' && e.code === 'Enter' && !$('end').hidden && document.activeElement === document.body) start(); return; }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { aimKey = -1; e.preventDefault(); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD') { aimKey = 1; e.preventDefault(); }
   if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') && !e.repeat) { e.preventDefault(); fire(); }
