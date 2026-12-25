@@ -90,3 +90,7 @@ html, body { margin: 0; height: 100%; background: #241b4a; overflow: hidden; tou
 .pill, .tool { white-space: nowrap; }
 @media (max-width: 460px) { .pill .lbl.opt { display: none; } .pill { padding: 6px 11px; } .pill b { font-size: 16px; } .hud { gap: 6px; } }
 .banner { top: 46%; }
+/* How to play: the text scrolls inside the panel so the button below it is always on screen */
+#how .panel { overflow: hidden; }
+#how .panel > * { flex-shrink: 0; }
+#how .panel > .how { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-right: 4px; }
