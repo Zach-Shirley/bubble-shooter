@@ -17,6 +17,15 @@ const tips = new Tips((() => { try { const v = JSON.parse(localStorage.getItem(`
 const mouse = !matchMedia('(pointer: coarse)').matches;
 let tip: Tip | null = null, tipShots = 0;   // the tip on screen, and the shot it came up on
 
+/** The run in progress, kept after every shot, so closing the page never loses it. */
+const run = {
+  save() { try { localStorage.setItem(`${KEY}.run`, JSON.stringify({ total: totalScore, board: board.save() })); } catch { /* storage full or blocked: play on */ } },
+  load(): { total: number; board: Board } | null {
+    try { const v = JSON.parse(localStorage.getItem(`${KEY}.run`) || 'null'), b = Board.load(v?.board); return b && Number.isInteger(v.total) && v.total >= 0 ? { total: v.total, board: b } : null; } catch { return null; }
+  },
+  clear() { localStorage.removeItem(`${KEY}.run`); },
+};
+
 type State = 'menu' | 'play' | 'paused' | 'over';
 let state = 'menu' as State;
 let board = new Board(11, 1);
@@ -30,13 +39,14 @@ const falls: { x: number; y: number; vy: number; vx: number; c: number }[] = [];
 const texts: { x: number; y: number; s: string; t: number }[] = [];
 const WORLD_H = () => board.shooter().y + 2.2;
 
+let tipRoom = false;         // a strip kept free under the board while there are tips left to show
 function resize() {
   dpr = Math.min(2, devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
-  const top = 62;
-  K = Math.min((W - 16) / (WIDTH + 1), (H - top - 8) / WORLD_H());
-  ox = (W - WIDTH * K) / 2; oy = top + Math.max(0, (H - top - 8 - WORLD_H() * K) / 2);
+  const top = 62, foot = tipRoom ? 60 : 8;
+  K = Math.min((W - 16) / (WIDTH + 1), (H - top - foot) / WORLD_H());
+  ox = (W - WIDTH * K) / 2; oy = top + Math.max(0, (H - top - foot - WORLD_H() * K) / 2);
 }
 /** Beside the board where there's room, otherwise just under it. */
 function placeTip() {
@@ -53,7 +63,9 @@ function showTip(last?: ShotResult) {
   $('tip').hidden = !tip; $('tip').textContent = tip ? (mouse ? TIPS[tip].replace('let go', 'click').replace('Tap', 'Click') : TIPS[tip]) : '';
   if (tip) placeTip();
 }
-addEventListener('resize', () => { resize(); if (tip) placeTip(); }); resize();
+/** Keep that strip only where the tips can't sit beside the board. */
+function fit() { tipRoom = false; resize(); if (!demo && tips.seen.length < Object.keys(TIPS).length && W - (ox + WIDTH * K + 22) <= 180) { tipRoom = true; resize(); } }
+addEventListener('resize', () => { fit(); if (tip) placeTip(); }); resize();
 const sx = (x: number) => ox + x * K, sy = (y: number) => oy + y * K;
 
 // ---------- drawing ----------
@@ -191,6 +203,7 @@ function land() {
   const { row, col } = shot; shot = null;
   const res = board.place(row, col);
   handle(res);
+  if (!demo && state === 'play') { if (score() > best.score) best.score = score(); if (board.level > best.level) best.level = board.level; run.save(); }
 }
 function handle(res: ShotResult) {
   const quiet = demo;
@@ -208,26 +221,30 @@ function handle(res: ShotResult) {
     totalScore += board.score + bonus;
     sfx('clear'); banner(`Board clear! +${bonus}`);
     const lv = board.level + 1;
-    board = new Board((Math.random() * 1e9) | 0, lv); resize();
+    board = new Board((Math.random() * 1e9) | 0, lv); fit();
     setTimeout(() => banner(`Level ${lv}`), 1500);
     hud(); showTip();
   } else if (res.over) gameOver();
   else showTip(res);
 }
+let bestBefore = 0;          // the high score when this run began, to say "new high score" at the end
 const score = () => totalScore + board.score;
 function hud() { $('h-score').textContent = score().toLocaleString(); $('h-level').textContent = String(board.level); }
 function banner(text: string) { const b = $('banner'); b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 
 // ---------- states ----------
-function start() {
-  demo = false; totalScore = 0; board = new Board((Math.random() * 1e9) | 0, 1); shot = null; angle = 0;
-  pops.length = 0; falls.length = 0; texts.length = 0; resize();
+function start(saved: { total: number; board: Board } | null = null) {
+  bestBefore = saved ? Number(localStorage.getItem(`${KEY}.before`) || 0) : best.score;
+  if (!saved) localStorage.setItem(`${KEY}.before`, String(bestBefore));
+  demo = false; totalScore = saved?.total ?? 0; board = saved?.board ?? new Board((Math.random() * 1e9) | 0, 1); shot = null; angle = 0;
+  pops.length = 0; falls.length = 0; texts.length = 0; fit();
   state = 'play'; hideAll(); $('hud').hidden = false; setPlaying(true); hud();
-  banner('Level 1'); tip = null; showTip();
+  banner(`Level ${board.level}`); tip = null; showTip(); run.save();
 }
 function gameOver() {
   state = 'over'; setPlaying(false); sfx('over'); tip = null; $('tip').hidden = true;
-  const s = score(), prev = best.score, rec = s > prev;
+  const s = score(), prev = bestBefore, rec = s > prev;
+  run.clear();
   if (rec) best.score = s;
   if (board.level > best.level) best.level = board.level;
   setTimeout(() => {
@@ -246,21 +263,25 @@ function hideAll() { for (const o of OVERLAYS) $(o).hidden = true; }
 function syncToggles() { const p = getPrefs(); $('music-btn').setAttribute('aria-pressed', String(p.music)); $('sfx-btn').setAttribute('aria-pressed', String(p.sfx)); }
 function openMenu() {
   state = 'menu'; demo = true; tip = null; $('tip').hidden = true; setPlaying(false); shot = null;
-  board = new Board((Math.random() * 1e9) | 0, 2); resize();
+  board = new Board((Math.random() * 1e9) | 0, 2); fit();
+  const kept = run.load();
+  $('continue').hidden = !kept; $('play').classList.toggle('primary', !kept); $('play').textContent = kept ? 'New game' : 'Play';
+  if (kept) $('continue').textContent = `Continue: level ${kept.board.level}, ${(kept.total + kept.board.score).toLocaleString()} points`;
   $('hud').hidden = true;
   $('records').textContent = best.score ? `High score ${best.score.toLocaleString()} · best level ${best.level}` : '';
   syncToggles(); show('menu');
 }
 
 const click = (id: string, fn: () => void) => $(id).addEventListener('click', () => { unlock(); sfx('click'); fn(); });
-click('play', start);
+click('play', () => start());
+click('continue', () => start(run.load()));
 click('how-btn', () => show('how'));
 click('how-close', openMenu);
 click('pause', pause);
 click('resume', resume);
 click('restart', () => { saveRun(); start(); });
 click('quit', () => { saveRun(); openMenu(); });
-click('end-primary', start);
+click('end-primary', () => start());
 click('end-secondary', openMenu);
 click('music-btn', () => { setMusic(!getPrefs().music); syncToggles(); });
 click('sfx-btn', () => { setSfx(!getPrefs().sfx); syncToggles(); });

@@ -58,3 +58,18 @@ describe('Bubble Shooter', () => {
     expect(cleared).toBeGreaterThanOrEqual(4);
   }, 60000);
 });
+describe('saving a run', () => {
+  it('a board saved partway carries on exactly as it was', () => {
+    const b = new Board(9, 3);
+    for (let i = 0; i < 12 && !b.over; i++) b.fire(bestShot(b, 25));
+    const c = Board.load(JSON.parse(JSON.stringify(b.save())))!;
+    expect(c.save()).toEqual(b.save()); expect(c.colors).toBe(b.colors); expect(c.missesToPush).toBe(b.missesToPush);
+    const a = bestShot(b, 25), x = b.fire(a)!, y = c.fire(a)!;
+    expect([y.row, y.col, y.points, y.popped.length]).toEqual([x.row, x.col, x.points, x.popped.length]);
+  });
+  it('a damaged save is ignored', () => {
+    const good = new Board(9, 3).save();
+    for (const bad of [null, 5, {}, { ...good, grid: 'x' }, { ...good, grid: [] }, { ...good, grid: [[77]] }, { ...good, level: 0 }, { ...good, current: -1 }, { ...good, missLeft: 99 }]) expect(Board.load(bad)).toBeNull();
+    expect(Board.load(good)).not.toBeNull();
+  });
+});

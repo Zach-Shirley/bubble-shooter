@@ -14,6 +14,8 @@ export type Cell = number | null; // colour index, BOMB, or empty
 export interface Landing { row: number; col: number; path: { x: number; y: number }[] }
 export interface ShotResult { row: number; col: number; popped: { row: number; col: number; c: number }[]; dropped: { row: number; col: number; c: number }[]; points: number; pushed: boolean; over: boolean; cleared: boolean }
 
+export interface SavedBoard { level: number; grid: Cell[][]; parity: number; score: number; shots: number; missLeft: number; current: number; next: number }
+
 export function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
@@ -41,6 +43,19 @@ export class Board {
     const rows = Math.min(9, 4 + level);
     for (let r = 0; r < rows; r++) this.grid.push(this.randomRow(r));
     this.current = this.pickColor(); this.next = this.pickColor();
+  }
+  /** Everything needed to carry on later. */
+  save(): SavedBoard { return { level: this.level, grid: this.grid, parity: this.parity, score: this.score, shots: this.shots, missLeft: this.missLeft, current: this.current, next: this.next }; }
+  /** A board from a save, or null if the save is damaged or already over. */
+  static load(v: unknown, seed = Date.now()): Board | null {
+    const s = v as SavedBoard | null, whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+    if (!s || !whole(s.level, 9999) || s.level < 1 || !whole(s.parity, 1) || !whole(s.score, 1e9) || !whole(s.shots, 1e9)) return null;
+    const b = new Board(seed, s.level), colour = (c: unknown) => c === BOMB || whole(c, b.colors - 1);
+    if (!whole(s.missLeft, b.missesToPush) || s.missLeft < 1 || !colour(s.current) || !colour(s.next)) return null;
+    if (!Array.isArray(s.grid) || !s.grid.length || s.grid.length > ROWS_MAX || !s.grid.every(r => Array.isArray(r) && r.length <= COLS && r.every(c => c === null || colour(c)))) return null;
+    b.grid = s.grid.map(r => [...r]); b.parity = s.parity; b.score = s.score; b.shots = s.shots;
+    b.missLeft = s.missLeft; b.current = s.current; b.next = s.next;
+    return b.count() ? b : null;
   }
   shifted(row: number) { return (row + this.parity) % 2 === 1; }
   rowLen(row: number) { return this.shifted(row) ? COLS - 1 : COLS; }
