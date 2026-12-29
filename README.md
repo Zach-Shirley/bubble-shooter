@@ -10,6 +10,7 @@ A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and ban
 
 ## How to play
 
+- There is no rules page to read first. Six short tips (`src/tips.ts`) each appear once, when they first matter: aiming, the row countdown, falling bubbles, swapping, the dashed line and the bomb.
 - Aim with the mouse, or drag your finger, and let go (or click) to fire. Keyboard: ← → aim, Space or ↑ fires.
 - Bubbles bounce off the side walls. The dotted guide shows where your shot will land.
 - Join 3 or more of one colour to pop them (10 points each). Bubbles left hanging from nothing fall (20 each, doubled when 6 or more fall at once).
@@ -46,7 +47,8 @@ All music and sound effects are synthesised in code with Web Audio (`src/audio.t
 
 ## Verification
 
-- `npm test` (8 tests):
+- `npm test` (11 tests):
+  - tips come once each, in a sensible order;
   - starting rows, with a shot colour that's on the board;
   - a straight shot sticks to the middle of the ceiling;
   - wall bounces;

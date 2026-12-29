@@ -94,3 +94,7 @@ html, body { margin: 0; height: 100%; background: #241b4a; overflow: hidden; tou
 #how .panel { overflow: hidden; }
 #how .panel > * { flex-shrink: 0; }
 #how .panel > .how { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-right: 4px; }
+.tip { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); padding: 8px 14px; border-radius: 14px; z-index: 4; pointer-events: none;
+  font-weight: 800; font-size: 14px; line-height: 1.3; text-align: center; text-wrap: balance; color: #fff3c4; background: rgba(28, 16, 58, .92); border: 1px solid rgba(255, 240, 160, .35); }
+.tip.beside { transform: none; text-align: left; font-size: 16px; }
+.tip[hidden] { display: none; }

@@ -1,5 +1,6 @@
 import './style.css';
 import { BOMB, Board, R, WIDTH, bestShot, type ShotResult } from './engine';
+import { TIPS, Tips, type Tip } from './tips';
 import { getPrefs, setMusic, setPlaying, setSfx, sfx, unlock } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,6 +11,11 @@ const best = {
   get score() { return Number(localStorage.getItem(`${KEY}.best`) || 0); }, set score(v: number) { localStorage.setItem(`${KEY}.best`, String(v)); },
   get level() { return Number(localStorage.getItem(`${KEY}.bestLevel`) || 0); }, set level(v: number) { localStorage.setItem(`${KEY}.bestLevel`, String(v)); },
 };
+
+// anyone with a score from before the tips existed already knows the game
+const tips = new Tips((() => { try { const v = JSON.parse(localStorage.getItem(`${KEY}.tips`) || 'null'); return Array.isArray(v) ? v : best.score ? Object.keys(TIPS) : []; } catch { return []; } })());
+const mouse = !matchMedia('(pointer: coarse)').matches;
+let tip: Tip | null = null, tipShots = 0;   // the tip on screen, and the shot it came up on
 
 type State = 'menu' | 'play' | 'paused' | 'over';
 let state = 'menu' as State;
@@ -32,7 +38,22 @@ function resize() {
   K = Math.min((W - 16) / (WIDTH + 1), (H - top - 8) / WORLD_H());
   ox = (W - WIDTH * K) / 2; oy = top + Math.max(0, (H - top - 8 - WORLD_H() * K) / 2);
 }
-addEventListener('resize', resize); resize();
+/** Beside the board where there's room, otherwise just under it. */
+function placeTip() {
+  const el = $('tip'), right = ox + WIDTH * K + 22, beside = W - right > 180;
+  el.classList.toggle('beside', beside);
+  el.style.left = beside ? `${right}px` : ''; el.style.maxWidth = beside ? `${Math.min(260, W - right - 14)}px` : '';
+  el.style.top = beside ? `${sy(board.dangerY) - 40}px` : `${Math.min(sy(WORLD_H()) + 12, H - 52)}px`;
+}
+function showTip(last?: ShotResult) {
+  if (demo) return;
+  const t = tips.next({ shots: board.shots + (board.level - 1) * 99, missed: !!last && !last.popped.length, dropped: last?.dropped.length ?? 0, nearLine: board.lowestRow() >= 15 - 3, bomb: board.current === BOMB || board.next === BOMB });
+  if (t) { tip = t; tipShots = board.shots; localStorage.setItem(`${KEY}.tips`, JSON.stringify(tips.seen)); }
+  else if (tip && (board.shots - tipShots >= 2 || board.shots < tipShots)) tip = null;   // each stays for two shots
+  $('tip').hidden = !tip; $('tip').textContent = tip ? (mouse ? TIPS[tip].replace('let go', 'click').replace('Tap', 'Click') : TIPS[tip]) : '';
+  if (tip) placeTip();
+}
+addEventListener('resize', () => { resize(); if (tip) placeTip(); }); resize();
 const sx = (x: number) => ox + x * K, sy = (y: number) => oy + y * K;
 
 // ---------- drawing ----------
@@ -113,11 +134,13 @@ function draw() {
   const nx = sx(sh.x - 4.2), ny = sy(sh.y + 0.4);
   g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = `700 ${Math.max(10, K * 0.55)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   g.fillText('NEXT', nx, ny - R * K * 1.25);
+  const beat = 0.5 + 0.5 * Math.sin(clock * 6);   // the thing a tip is about pulses
+  if (tip === 'swap') { g.strokeStyle = `rgba(255, 240, 160, ${0.4 + 0.6 * beat})`; g.lineWidth = 3; g.beginPath(); g.arc(nx, ny, R * K * 1.05, 0, 7); g.stroke(); }
   bubble(nx, ny, board.next, 0.8);
   const dots = board.missesToPush, left = board.missLeft;
   for (let i = 0; i < dots; i++) {
     g.fillStyle = i < left ? 'rgba(255,255,255,0.7)' : 'rgba(255,90,120,0.8)';
-    g.beginPath(); g.arc(sx(sh.x + 3) + i * K * 0.7, sy(sh.y + 0.3), K * 0.2, 0, 7); g.fill();
+    g.beginPath(); g.arc(sx(sh.x + 3) + i * K * 0.7, sy(sh.y + 0.3), K * (tip === 'miss' ? 0.2 + 0.1 * beat : 0.2), 0, 7); g.fill();
   }
   if (shot) bubble(sx(shot.x), sy(shot.y), shot.c);
   for (const t of texts) {
@@ -187,8 +210,9 @@ function handle(res: ShotResult) {
     const lv = board.level + 1;
     board = new Board((Math.random() * 1e9) | 0, lv); resize();
     setTimeout(() => banner(`Level ${lv}`), 1500);
-    hud();
+    hud(); showTip();
   } else if (res.over) gameOver();
+  else showTip(res);
 }
 const score = () => totalScore + board.score;
 function hud() { $('h-score').textContent = score().toLocaleString(); $('h-level').textContent = String(board.level); }
@@ -199,10 +223,10 @@ function start() {
   demo = false; totalScore = 0; board = new Board((Math.random() * 1e9) | 0, 1); shot = null; angle = 0;
   pops.length = 0; falls.length = 0; texts.length = 0; resize();
   state = 'play'; hideAll(); $('hud').hidden = false; setPlaying(true); hud();
-  banner('Level 1');
+  banner('Level 1'); tip = null; showTip();
 }
 function gameOver() {
-  state = 'over'; setPlaying(false); sfx('over');
+  state = 'over'; setPlaying(false); sfx('over'); tip = null; $('tip').hidden = true;
   const s = score(), prev = best.score, rec = s > prev;
   if (rec) best.score = s;
   if (board.level > best.level) best.level = board.level;
@@ -221,7 +245,7 @@ function show(id: string) { for (const o of OVERLAYS) $(o).hidden = o !== id; $(
 function hideAll() { for (const o of OVERLAYS) $(o).hidden = true; }
 function syncToggles() { const p = getPrefs(); $('music-btn').setAttribute('aria-pressed', String(p.music)); $('sfx-btn').setAttribute('aria-pressed', String(p.sfx)); }
 function openMenu() {
-  state = 'menu'; demo = true; setPlaying(false); shot = null;
+  state = 'menu'; demo = true; tip = null; $('tip').hidden = true; setPlaying(false); shot = null;
   board = new Board((Math.random() * 1e9) | 0, 2); resize();
   $('hud').hidden = true;
   $('records').textContent = best.score ? `High score ${best.score.toLocaleString()} · best level ${best.level}` : '';
@@ -231,7 +255,7 @@ function openMenu() {
 const click = (id: string, fn: () => void) => $(id).addEventListener('click', () => { unlock(); sfx('click'); fn(); });
 click('play', start);
 click('how-btn', () => show('how'));
-click('how-close', () => { localStorage.setItem(`${KEY}.seenHow`, '1'); openMenu(); });
+click('how-close', openMenu);
 click('pause', pause);
 click('resume', resume);
 click('restart', () => { saveRun(); start(); });
@@ -264,7 +288,7 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('pointercancel', () => { pressing = false; });
 addEventListener('keydown', e => {
   unlock();
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') return pause(); if (state === 'paused') return resume(); if (!$('how').hidden) { localStorage.setItem(`${KEY}.seenHow`, '1'); return openMenu(); } }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'play') return pause(); if (state === 'paused') return resume(); if (!$('how').hidden) return openMenu(); }
   if (state !== 'play') { if (state === 'over' && e.code === 'Enter' && !$('end').hidden && document.activeElement === document.body) start(); return; }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { aimKey = -1; e.preventDefault(); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD') { aimKey = 1; e.preventDefault(); }
@@ -278,5 +302,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
 (window as unknown as Record<string, unknown>).__bubbles = { get state() { return state; }, get board() { return board; }, get angle() { return angle; }, get shot() { return shot; }, get layout() { return { K, ox, oy }; }, bestShot: () => bestShot(board), score };
 
-if (!localStorage.getItem(`${KEY}.seenHow`)) { openMenu(); show('how'); } else openMenu();
+openMenu();
 requestAnimationFrame(frame);
