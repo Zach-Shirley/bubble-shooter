@@ -61,7 +61,7 @@ function noiseHit(t: number, vol: number, dur: number, freq: number) {
 }
 
 
-export type Sfx = 'fire' | 'stick' | 'pop' | 'drop' | 'bomb' | 'push' | 'clear' | 'over' | 'swap' | 'click' | 'warn';
+export type Sfx = 'fire' | 'stick' | 'pop' | 'drop' | 'bomb' | 'push' | 'clear' | 'over' | 'swap' | 'click' | 'warn' | 'full' | 'power';
 export function sfx(kind: Sfx, x = 0) {
   const c = ensure(); if (!c || !prefs.sfx) return;
   const t = c.currentTime + 0.005;
@@ -76,6 +76,8 @@ export function sfx(kind: Sfx, x = 0) {
     case 'clear': [77, 81, 84, 89, 93].forEach((m, i) => tine(sfxBus, t + i * 0.08, mtof(m), 0.07)); break;
     case 'over': [72, 69, 65, 60].forEach((m, i) => tone(sfxBus, t + i * 0.2, mtof(m), 0.07, 0.3, 'triangle')); break;
     case 'swap': tone(sfxBus, t, mtof(79), 0.04, 0.05, 'sine'); tone(sfxBus, t + 0.05, mtof(84), 0.04, 0.05, 'sine'); break;
+    case 'full': tine(sfxBus, t, mtof(84), 0.05); tine(sfxBus, t + 0.09, mtof(91), 0.05); break;
+    case 'power': tone(sfxBus, t, mtof(60), 0.08, 0.35, 'triangle', mtof(79)); noiseHit(t, 0.05, 0.25, 1800); break;
     case 'click': tone(sfxBus, t, mtof(84), 0.04, 0.06, 'square'); break;
   }
 }

@@ -3,6 +3,8 @@
 // Three or more of one colour touching pop, and any bubbles left hanging from nothing fall.
 // Every few shots a new row pushes in from the top. Don't let the bubbles reach the bottom line.
 
+import { JAR, type Power } from './powers';
+
 export const COLS = 11;          // bubbles in a full row
 export const R = 1;              // bubble radius (world units)
 export const ROW_H = Math.sqrt(3) * R;
@@ -12,9 +14,9 @@ export const BOMB = 99;          // a bomb bubble pops everything near where it 
 
 export type Cell = number | null; // colour index, BOMB, or empty
 export interface Landing { row: number; col: number; path: { x: number; y: number }[] }
-export interface ShotResult { row: number; col: number; popped: { row: number; col: number; c: number }[]; dropped: { row: number; col: number; c: number }[]; points: number; pushed: boolean; over: boolean; cleared: boolean }
+export interface ShotResult { row: number; col: number; popped: { row: number; col: number; c: number }[]; dropped: { row: number; col: number; c: number }[]; points: number; pushed: boolean; over: boolean; cleared: boolean; power: Power | null; painted: { row: number; col: number; c: number }[]; lifted: boolean }
 
-export interface SavedBoard { level: number; grid: Cell[][]; parity: number; score: number; shots: number; missLeft: number; current: number; next: number }
+export interface SavedBoard { level: number; grid: Cell[][]; parity: number; score: number; shots: number; missLeft: number; current: number; next: number; jars?: number[]; loaded?: number | null }
 
 export function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -33,6 +35,9 @@ export class Board {
   current: number;
   next: number;
   over = false;
+  /** How full each colour's jar is, and the special bubble in the shooter, if one is loaded. */
+  jars = [0, 0, 0, 0, 0, 0];
+  loaded: Power | null = null;
   private r: () => number;
   constructor(seed = Date.now(), level = 1) {
     this.r = rng(seed);
@@ -45,7 +50,7 @@ export class Board {
     this.current = this.pickColor(); this.next = this.pickColor();
   }
   /** Everything needed to carry on later. */
-  save(): SavedBoard { return { level: this.level, grid: this.grid, parity: this.parity, score: this.score, shots: this.shots, missLeft: this.missLeft, current: this.current, next: this.next }; }
+  save(): SavedBoard { return { level: this.level, grid: this.grid, parity: this.parity, score: this.score, shots: this.shots, missLeft: this.missLeft, current: this.current, next: this.next, jars: [...this.jars], loaded: this.loaded }; }
   /** A board from a save, or null if the save is damaged or already over. */
   static load(v: unknown, seed = Date.now()): Board | null {
     const s = v as SavedBoard | null, whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
@@ -55,6 +60,8 @@ export class Board {
     if (!Array.isArray(s.grid) || !s.grid.length || s.grid.length > ROWS_MAX || !s.grid.every(r => Array.isArray(r) && r.length <= COLS && r.every(c => c === null || colour(c)))) return null;
     b.grid = s.grid.map(r => [...r]); b.parity = s.parity; b.score = s.score; b.shots = s.shots;
     b.missLeft = s.missLeft; b.current = s.current; b.next = s.next;
+    if (Array.isArray(s.jars) && s.jars.length === 6 && s.jars.every(n => whole(n, JAR))) b.jars = [...s.jars];   // runs from before the jars have none
+    if (whole(s.loaded, 5) && b.jars[s.loaded!] === JAR) b.loaded = s.loaded as Power;
     return b.count() ? b : null;
   }
   shifted(row: number) { return (row + this.parity) % 2 === 1; }
@@ -87,6 +94,32 @@ export class Board {
     if (this.score > 1500 && this.r() < 0.05) return BOMB;
     return left.length ? left[Math.floor(this.r() * left.length)] : Math.floor(this.r() * this.colors);
   }
+  /** Put a full jar in the shooter, or take it back out. The jar only empties when it is fired. */
+  load(p: Power): boolean {
+    if (this.over || this.jars[p] < JAR) return false;
+    this.loaded = this.loaded === p ? null : p;
+    return true;
+  }
+  /** The colour Paint uses: the bubble you hold, so your next shot can pop what it painted. */
+  paintColour() { const left = this.colorsLeft(); return [this.current, this.next].find(c => c !== BOMB) ?? left[0] ?? 0; }
+  /** Which bubbles a special bubble would change if it landed here. */
+  affected(p: Power, row: number, col: number, path: { x: number; y: number }[] = []): [number, number][] {
+    const out: [number, number][] = [], at = this.pos(row, col);
+    if (p === 1) {
+      const seen = new Set<number>();
+      for (const [r, c] of this.neighbours(row, col)) {
+        const v = this.get(r, c); if (v == null || seen.has(r * 100 + c)) continue;
+        for (const q of this.flood(r, c, x => x === v)) { seen.add(q[0] * 100 + q[1]); out.push(q); }
+      }
+      return out;
+    }
+    for (let r = 0; r < this.grid.length; r++) for (let c = 0; c < this.rowLen(r); c++) {
+      if (this.get(r, c) == null) continue;
+      const q = this.pos(r, c);
+      if (p === 0 ? r === 0 : p === 3 ? r === row : p === 4 ? path.some((b, i) => i > 0 && near(path[i - 1], b, q) < 1.25 * R) : (q.x - at.x) ** 2 + (q.y - at.y) ** 2 <= ((p === 2 ? 3.6 : 4.2) * R) ** 2) out.push([r, c]);
+    }
+    return out;
+  }
   swap() { [this.current, this.next] = [this.next, this.current]; }
   /** Where a shot fired at `angle` (radians, 0 = straight up, negative = left) lands, plus its path. */
   trace(angle: number, from = this.shooter()): Landing | null {
@@ -99,7 +132,7 @@ export class Board {
       if (x < R) { x = 2 * R - x; dx = -dx; path.push({ x: R, y }); }
       if (x > WIDTH - R) { x = 2 * (WIDTH - R) - x; dx = -dx; path.push({ x: WIDTH - R, y }); }
       let touching = y <= R;
-      if (!touching) {
+      if (!touching && this.loaded !== 4) {   // the Drill only stops at the top
         const rApprox = Math.round((y - R) / ROW_H);
         for (let rr = Math.max(0, rApprox - 1); rr <= rApprox + 1 && !touching; rr++) {
           for (let c = 0; c < this.rowLen(rr); c++) {
@@ -111,7 +144,7 @@ export class Board {
       }
       if (touching) {
         path.push({ x, y });
-        const cell = this.snap(x, y);
+        const cell = this.loaded === 4 ? { row: 0, col: Math.max(0, Math.min(this.rowLen(0) - 1, Math.round((x - this.pos(0, 0).x) / (2 * R)))) } : this.snap(x, y);
         return cell ? { ...cell, path } : null;
       }
     }
@@ -137,9 +170,10 @@ export class Board {
   fire(angle: number): ShotResult | null {
     if (this.over) return null;
     const land = this.trace(angle); if (!land) return null;
-    return this.place(land.row, land.col);
+    return this.place(land.row, land.col, land.path);
   }
-  place(row: number, col: number): ShotResult {
+  place(row: number, col: number, path: { x: number; y: number }[] = []): ShotResult {
+    if (this.loaded != null) return this.usePower(this.loaded, row, col, path);
     const c = this.current;
     while (this.grid.length <= row) this.grid.push(Array(COLS).fill(null));
     this.grid[row][col] = c;
@@ -160,7 +194,7 @@ export class Board {
     for (const p of popped) this.grid[p.row][p.col] = null;
     const dropped = popped.length ? this.dropFloating() : [];
     const points = popped.filter(p => p.c !== BOMB).length * 10 + dropped.length * 20 * (dropped.length >= 6 ? 2 : 1);
-    this.score += points;
+    this.score += points; this.fill([...popped, ...dropped]);
     let pushed = false;
     if (!popped.length) {
       this.missLeft--;
@@ -171,7 +205,34 @@ export class Board {
     this.current = this.next; this.next = this.pickColor();
     if (this.colorsLeft().length && this.current !== BOMB && !this.colorsLeft().includes(this.current)) this.current = this.pickColor();
     this.over = !cleared && this.lowestRow() >= ROWS_MAX;
-    return { row, col, popped, dropped, points, pushed, over: this.over, cleared };
+    return { row, col, popped, dropped, points, pushed, over: this.over, cleared, power: null, painted: [], lifted: false };
+  }
+  /** Bubbles that go fill their colour's jar. */
+  private fill(gone: { c: number }[], except = -1) { for (const { c } of gone) if (c < 6 && c !== except) this.jars[c] = Math.min(JAR, this.jars[c] + 1); }
+  /** A special bubble lands. It never counts as a miss, and the bubbles you were holding stay as they are. */
+  private usePower(p: Power, row: number, col: number, path: { x: number; y: number }[]): ShotResult {
+    const cells = this.affected(p, row, col, path), painted: ShotResult['painted'] = [];
+    let popped: ShotResult['popped'] = [];
+    this.loaded = null; this.jars[p] = 0; this.shots++;
+    if (p === 2) {
+      const c = this.paintColour();
+      while (this.grid.length <= row) this.grid.push(Array(COLS).fill(null));
+      for (const [r, k] of [...cells, [row, col] as [number, number]]) { this.grid[r][k] = c; painted.push({ row: r, col: k, c }); }
+    } else {
+      popped = cells.map(([r, k]) => ({ row: r, col: k, c: this.get(r, k)! }));
+      for (const q of popped) this.grid[q.row][q.col] = null;
+      if (p === 4) popped.reverse();   // the Drill meets the lowest first
+    }
+    if (p === 0) { this.grid.shift(); this.parity = 1 - this.parity; }
+    const dropped = popped.length ? this.dropFloating() : [];
+    const points = popped.filter(q => q.c !== BOMB).length * 10 + dropped.length * 20 * (dropped.length >= 6 ? 2 : 1);
+    this.score += points; this.fill([...popped, ...dropped], p);
+    this.trim();
+    const cleared = this.grid.every(r => r.every(v => v == null)), left = this.colorsLeft();
+    if (left.length && this.current !== BOMB && !left.includes(this.current)) this.current = this.pickColor();
+    if (left.length && this.next !== BOMB && !left.includes(this.next)) this.next = this.pickColor();
+    this.over = !cleared && this.lowestRow() >= ROWS_MAX;
+    return { row, col, popped, dropped, points, pushed: false, over: this.over, cleared, power: p, painted, lifted: p === 0 };
   }
   private flood(row: number, col: number, ok: (v: number) => boolean) {
     const seen = new Set([row * 100 + col]), q: [number, number][] = [[row, col]], out: [number, number][] = [];
@@ -210,6 +271,12 @@ export class Board {
   private trim() { while (this.grid.length && this.grid[this.grid.length - 1].every(v => v == null)) this.grid.pop(); }
   lowestRow() { for (let r = this.grid.length - 1; r >= 0; r--) if (this.grid[r].some(v => v != null)) return r; return -1; }
   count() { let n = 0; for (const row of this.grid) for (const v of row) if (v != null) n++; return n; }
+}
+
+/** How far a point is from the line between two others. */
+function near(a: { x: number; y: number }, b: { x: number; y: number }, p: { x: number; y: number }) {
+  const dx = b.x - a.x, dy = b.y - a.y, k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k);
 }
 
 /** Simple aiming bot: tries angles and picks the shot that pops or drops the most. */

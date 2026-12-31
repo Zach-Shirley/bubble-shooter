@@ -1,6 +1,6 @@
 # Bubble Shooter
 
-**Status: Finished (v1.1, December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: Finished (v1.2, December 2026).** Playable on desktop and phones, installable, plays offline.
 
 A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and bank them off the side walls. Join three or more of a colour to pop them, and anything left hanging falls for double points. Every few shots that miss, a new row pushes in from the top. Clear the board to go up a level, and don't let the bubbles reach the dashed line.
 
@@ -10,12 +10,13 @@ A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and ban
 
 ## How to play
 
-- There is no rules page to read first. Six short tips (`src/tips.ts`) each appear once, when they first matter: aiming, the row countdown, falling bubbles, swapping, the dashed line and the bomb.
+- There is no rules page to read first. Short tips (`src/tips.ts`) each appear once, when they first matter: aiming, the row countdown, falling bubbles, swapping, the dashed line and the bomb.
 - The run is saved after every shot. Close the page or go to the menu, and Continue picks it up where it was.
 - Aim with the mouse, or drag your finger, and let go (or click) to fire. Keyboard: ← → aim, Space or ↑ fires.
 - Bubbles bounce off the side walls. The dotted guide shows where your shot will land.
 - Join 3 or more of one colour to pop them (10 points each). Bubbles left hanging from nothing fall (20 each, doubled when 6 or more fall at once).
 - Tap the NEXT bubble or the shooter (or press X or Shift) to swap the two bubbles.
+- Each colour has a jar. Bubbles that pop or fall fill it (20 fill a jar), and a full jar can be loaded as a special bubble whenever you like: tap it, or press 1 to 6. **Balloon** (pink) takes off the top row and lifts everything up, **Rainbow** (yellow) pops every group it touches, **Paint** (blue) turns nearby bubbles into the colour you're holding, **Sweep** (green) clears its row, **Drill** (purple, from level 3) goes straight through, and **Bomb** (orange, from level 5) clears what's near. White rings show what it will change before you fire. Jars carry over to the next level.
 - The dots beside the shooter count the shots left before a new row pushes in. Only shots that pop nothing count down.
 - Clearing the board gives a bonus and the next level: more rows, more colours, fewer shots between new rows. After 1,500 points a 💣 bomb sometimes turns up and clears everything near where it lands.
 - Each bubble colour also has its own shape inside (heart, star, drop, leaf, diamond, dot), so colours can be told apart without colour.
@@ -40,6 +41,7 @@ Vite and TypeScript with no runtime dependencies, drawn on a 2D canvas. `src/eng
 - shot tracing in small steps with wall bounces;
 - snapping to the nearest empty cell that's attached to the ceiling or a bubble;
 - flood-fill matching, then a second flood from the ceiling to find hanging bubbles;
+- jars and special bubbles (`src/powers.ts` names them);
 - row pushes, the danger line, and shot colours drawn only from colours still on the board.
 
 The same trace drives the aiming guide, so the guide always matches where the bubble lands. A simple aiming bot plays the menu demo.
