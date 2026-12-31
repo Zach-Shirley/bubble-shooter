@@ -113,10 +113,12 @@ export class Board {
       }
       return out;
     }
+    // Sweep takes the row it hits: the one it lands in if it touches a bubble there, otherwise the one it struck from below
+    const hit = this.neighbours(row, col).filter(([r, c]) => this.get(r, c) != null).map(([r]) => r), swept = !hit.length || hit.includes(row) ? row : Math.min(...hit);
     for (let r = 0; r < this.grid.length; r++) for (let c = 0; c < this.rowLen(r); c++) {
       if (this.get(r, c) == null) continue;
       const q = this.pos(r, c);
-      if (p === 0 ? r === 0 : p === 3 ? r === row : p === 4 ? path.some((b, i) => i > 0 && near(path[i - 1], b, q) < 1.25 * R) : (q.x - at.x) ** 2 + (q.y - at.y) ** 2 <= ((p === 2 ? 3.6 : 4.2) * R) ** 2) out.push([r, c]);
+      if (p === 0 ? r === 0 : p === 3 ? r === swept : p === 4 ? path.some((b, i) => i > 0 && near(path[i - 1], b, q) < 1.25 * R) : (q.x - at.x) ** 2 + (q.y - at.y) ** 2 <= ((p === 2 ? 3.6 : 4.2) * R) ** 2) out.push([r, c]);
     }
     return out;
   }
@@ -213,7 +215,8 @@ export class Board {
   private usePower(p: Power, row: number, col: number, path: { x: number; y: number }[]): ShotResult {
     const cells = this.affected(p, row, col, path), painted: ShotResult['painted'] = [];
     let popped: ShotResult['popped'] = [];
-    this.loaded = null; this.jars[p] = 0; this.shots++;
+    this.loaded = null; if (cells.length || p === 2) this.jars[p] = 0;   // one that hits nothing isn't used up
+    this.shots++;
     if (p === 2) {
       const c = this.paintColour();
       while (this.grid.length <= row) this.grid.push(Array(COLS).fill(null));
