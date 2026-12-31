@@ -16,6 +16,11 @@ describe('tips', () => {
   it('the danger line comes before anything else', () => {
     expect(new Tips(['aim']).next({ shots: 9, missed: true, dropped: 3, nearLine: true, bomb: true })).toBe('line');
   });
+  it('says when the last new row has come, once', () => {
+    const t = new Tips(['aim', 'miss']);
+    expect(t.next({ ...quiet, missed: true, lastRow: true })).toBe('last');
+    expect(t.next({ ...quiet, missed: true, lastRow: true })).toBeNull();
+  });
   it('a player who has seen them all is left alone', () => {
     expect(new Tips(Object.keys(TIPS)).next({ shots: 0, missed: true, dropped: 3, nearLine: true, bomb: true })).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Board, COLS, ROWS_MAX, R, WIDTH, bestShot } from '../src/engine';
+import { Board, COLS, FEW_ROWS, ROWS_MAX, R, WIDTH, bestShot } from '../src/engine';
 
 function empty(seed = 1) { const b = new Board(seed); b.grid = []; return b; }
 describe('Bubble Shooter', () => {
@@ -35,6 +35,13 @@ describe('Bubble Shooter', () => {
     for (let i = 0; i < b.missesToPush; i++) { b.current = 7; b.place(b.grid.length, 0); }
     expect(b.grid.length).toBeGreaterThanOrEqual(rows + 1);
   });
+  it('level 1 runs out of new rows, later levels do not', () => {
+    const miss = (b: Board, n: number) => { let rows = 0; for (let i = 0; i < n; i++) { b.grid = [b.grid[0] ?? []]; b.current = 7; if (b.place(3, 0).pushed) rows++; } return rows; };
+    const one = new Board(5, 1);
+    expect(miss(one, 80)).toBe(FEW_ROWS[0]); expect(one.rowsLeft).toBe(0); expect(one.missLeft).toBe(one.missesToPush);
+    expect(miss(new Board(5, 2), 80)).toBe(FEW_ROWS[1]);
+    expect(miss(new Board(5, 3), 70)).toBe(10);
+  });
   it('bubbles reaching the danger line end the game', () => {
     const b = empty();
     for (let r = 0; r < ROWS_MAX; r++) b.grid.push(Array.from({ length: COLS }, (_, c) => (c < b.rowLen(r) ? (r + c) % 5 : null)));
@@ -66,6 +73,12 @@ describe('saving a run', () => {
     expect(c.save()).toEqual(b.save()); expect(c.colors).toBe(b.colors); expect(c.missesToPush).toBe(b.missesToPush);
     const a = bestShot(b, 25), x = b.fire(a)!, y = c.fire(a)!;
     expect([y.row, y.col, y.points, y.popped.length]).toEqual([x.row, x.col, x.points, x.popped.length]);
+  });
+  it('the rows still to come are kept, and a run from before they were counted still opens', () => {
+    const b = new Board(9, 1); b.rowsLeft = 1;
+    expect(Board.load(JSON.parse(JSON.stringify(b.save())))!.rowsLeft).toBe(1);
+    const old = b.save(); delete old.rowsLeft; expect(Board.load(old)!.rowsLeft).toBe(FEW_ROWS[0]);
+    expect(Board.load(JSON.parse(JSON.stringify(new Board(9, 4).save())))!.rowsLeft).toBe(Infinity);
   });
   it('a damaged save is ignored', () => {
     const good = new Board(9, 3).save();

@@ -10,13 +10,14 @@ export const R = 1;              // bubble radius (world units)
 export const ROW_H = Math.sqrt(3) * R;
 export const WIDTH = COLS * 2 * R;
 export const ROWS_MAX = 15;      // the danger line sits below this many rows
+export const FEW_ROWS = [2, 4];   // on the first levels only this many new rows push in, so a beginner's misses can't keep the level going for ever
 export const BOMB = 99;          // a bomb bubble pops everything near where it lands
 
 export type Cell = number | null; // colour index, BOMB, or empty
 export interface Landing { row: number; col: number; path: { x: number; y: number }[] }
 export interface ShotResult { row: number; col: number; popped: { row: number; col: number; c: number }[]; dropped: { row: number; col: number; c: number }[]; points: number; pushed: boolean; over: boolean; cleared: boolean; power: Power | null; painted: { row: number; col: number; c: number }[]; lifted: boolean }
 
-export interface SavedBoard { level: number; grid: Cell[][]; parity: number; score: number; shots: number; missLeft: number; current: number; next: number; jars?: number[]; loaded?: number | null }
+export interface SavedBoard { level: number; grid: Cell[][]; parity: number; score: number; shots: number; missLeft: number; current: number; next: number; jars?: number[]; loaded?: number | null; rowsLeft?: number }
 
 export function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -32,6 +33,7 @@ export class Board {
   level = 1;
   missesToPush: number;
   missLeft: number;
+  rowsLeft: number;            // new rows still to come on this level
   current: number;
   next: number;
   over = false;
@@ -45,12 +47,13 @@ export class Board {
     this.colors = Math.min(6, 3 + Math.ceil(level / 2));
     this.missesToPush = Math.max(4, 8 - Math.floor(level / 2));
     this.missLeft = this.missesToPush;
+    this.rowsLeft = FEW_ROWS[level - 1] ?? Infinity;
     const rows = Math.min(9, 4 + level);
     for (let r = 0; r < rows; r++) this.grid.push(this.randomRow(r));
     this.current = this.pickColor(); this.next = this.pickColor();
   }
   /** Everything needed to carry on later. */
-  save(): SavedBoard { return { level: this.level, grid: this.grid, parity: this.parity, score: this.score, shots: this.shots, missLeft: this.missLeft, current: this.current, next: this.next, jars: [...this.jars], loaded: this.loaded }; }
+  save(): SavedBoard { return { level: this.level, grid: this.grid, parity: this.parity, score: this.score, shots: this.shots, missLeft: this.missLeft, current: this.current, next: this.next, jars: [...this.jars], loaded: this.loaded, ...(this.rowsLeft < Infinity && { rowsLeft: this.rowsLeft }) }; }
   /** A board from a save, or null if the save is damaged or already over. */
   static load(v: unknown, seed = Date.now()): Board | null {
     const s = v as SavedBoard | null, whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
@@ -62,6 +65,7 @@ export class Board {
     b.missLeft = s.missLeft; b.current = s.current; b.next = s.next;
     if (Array.isArray(s.jars) && s.jars.length === 6 && s.jars.every(n => whole(n, JAR))) b.jars = [...s.jars];   // runs from before the jars have none
     if (whole(s.loaded, 5) && b.jars[s.loaded!] === JAR) b.loaded = s.loaded as Power;
+    if (b.rowsLeft < Infinity && whole(s.rowsLeft, b.rowsLeft)) b.rowsLeft = s.rowsLeft!;   // older runs start the count afresh
     return b.count() ? b : null;
   }
   shifted(row: number) { return (row + this.parity) % 2 === 1; }
@@ -198,9 +202,9 @@ export class Board {
     const points = popped.filter(p => p.c !== BOMB).length * 10 + dropped.length * 20 * (dropped.length >= 6 ? 2 : 1);
     this.score += points; this.fill([...popped, ...dropped]);
     let pushed = false;
-    if (!popped.length) {
+    if (!popped.length && this.rowsLeft > 0) {
       this.missLeft--;
-      if (this.missLeft <= 0) { this.pushRow(); pushed = true; this.missLeft = this.missesToPush; }
+      if (this.missLeft <= 0) { this.pushRow(); this.rowsLeft--; pushed = true; this.missLeft = this.missesToPush; }
     }
     this.trim();
     const cleared = this.grid.every(r => r.every(v => v == null));

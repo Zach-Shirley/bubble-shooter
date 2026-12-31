@@ -17,7 +17,7 @@ A bubble-popping aim game. Fire glossy bubbles up into a hanging cluster and ban
 - Join 3 or more of one colour to pop them (10 points each). Bubbles left hanging from nothing fall (20 each, doubled when 6 or more fall at once).
 - Tap the NEXT bubble or the shooter (or press X or Shift) to swap the two bubbles.
 - Each colour has a jar. Bubbles that pop or fall fill it (20 fill a jar), and a full jar can be loaded as a special bubble whenever you like: tap it, or press 1 to 6. **Balloon** (pink) takes off the top row and lifts everything up, **Rainbow** (yellow) pops every group it touches, **Paint** (blue) turns nearby bubbles into the colour you're holding, **Sweep** (green) clears the row it hits, **Drill** (purple, from level 3) goes straight through, and **Bomb** (orange, from level 5) clears what's near. White rings show what it will change before you fire. Jars carry over to the next level.
-- The dots beside the shooter count the shots left before a new row pushes in. Only shots that pop nothing count down.
+- The dots beside the shooter count the shots left before a new row pushes in. Only shots that pop nothing count down. Level 1 has only two new rows to come and level 2 four; after that the dots give way to "No more rows".
 - Clearing the board gives a bonus and the next level: more rows, more colours, fewer shots between new rows. After 1,500 points a 💣 bomb sometimes turns up and clears everything near where it lands.
 - Each bubble colour also has its own shape inside (heart, star, drop, leaf, diamond, dot), so colours can be told apart without colour.
 - Esc or P pauses. Enter plays again from the end screen.
@@ -50,7 +50,7 @@ All music and sound effects are synthesised in code with Web Audio (`src/audio.t
 
 ## Verification
 
-- `npm test` (26 tests):
+- `npm test` (29 tests):
   - jars fill, load, empty and save, and each special bubble does what it says;
   - a saved board carries on exactly, and a damaged save is ignored;
   - tips come once each, in a sensible order;
@@ -58,7 +58,7 @@ All music and sound effects are synthesised in code with Web Audio (`src/audio.t
   - a straight shot sticks to the middle of the ceiling;
   - wall bounces;
   - popping three plus a hanging bubble falling, with the right points;
-  - misses push a row in;
+  - misses push a row in, and levels 1 and 2 run out of new rows;
   - reaching the danger line ends the game;
   - snapping only to attached cells;
   - an aiming bot clears all 8 early boards it tries.

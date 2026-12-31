@@ -79,7 +79,7 @@ function placeTip() {
 }
 function showTip(last?: ShotResult) {
   if (demo) return;
-  const t = tips.next({ shots: board.shots + (board.level - 1) * 99, missed: !!last && !last.popped.length, dropped: last?.dropped.length ?? 0, nearLine: board.lowestRow() >= 15 - 3, bomb: board.current === BOMB || board.next === BOMB, popped: !!last?.popped.length, full: board.jars.flatMap((n, i) => (n >= JAR ? [i] : [])) });
+  const t = tips.next({ shots: board.shots + (board.level - 1) * 99, missed: !!last && !last.popped.length, dropped: last?.dropped.length ?? 0, nearLine: board.lowestRow() >= 15 - 3, bomb: board.current === BOMB || board.next === BOMB, popped: !!last?.popped.length, lastRow: !!last?.pushed && !board.rowsLeft, full: board.jars.flatMap((n, i) => (n >= JAR ? [i] : [])) });
   if (t) { tip = t; tipShots = board.shots; localStorage.setItem(`${KEY}.tips`, JSON.stringify(tips.seen)); }
   else if (tip && (board.shots - tipShots >= 2 || board.shots < tipShots)) tip = null;   // each stays for two shots
   $('tip').hidden = !tip; if (tip !== 'say') $('tip').textContent = tip ? (mouse ? TIPS[tip].replace('let go', 'click').replace('Tap', 'Click') : TIPS[tip]) : '';
@@ -213,7 +213,8 @@ function draw() {
   const beat = 0.5 + 0.5 * Math.sin(clock * 6);   // the thing a tip is about pulses
   if (tip === 'swap') { g.strokeStyle = `rgba(255, 240, 160, ${0.4 + 0.6 * beat})`; g.lineWidth = 3; g.beginPath(); g.arc(nx, ny, R * K * 1.05, 0, 7); g.stroke(); }
   bubble(nx, ny, board.next, 0.8);
-  const dots = board.missesToPush, left = board.missLeft;
+  const dots = board.rowsLeft ? board.missesToPush : 0, left = board.missLeft;
+  if (!dots) { g.fillStyle = tip === 'last' ? `rgba(255, 240, 160, ${0.6 + 0.4 * beat})` : 'rgba(255,255,255,0.6)'; g.font = `700 ${Math.max(11, K * 0.55)}px system-ui, sans-serif`; g.textAlign = 'left'; g.fillText('No more rows', sx(sh.x + 2.6), sy(sh.y + 0.5)); }
   for (let i = 0; i < dots; i++) {
     g.fillStyle = i < left ? 'rgba(255,255,255,0.7)' : 'rgba(255,90,120,0.8)';
     g.beginPath(); g.arc(sx(sh.x + 3) + i * K * 0.7, sy(sh.y + 0.3), K * (tip === 'miss' ? 0.2 + 0.1 * beat : 0.2), 0, 7); g.fill();
