@@ -118,7 +118,7 @@ export class Board {
     for (let r = 0; r < this.grid.length; r++) for (let c = 0; c < this.rowLen(r); c++) {
       if (this.get(r, c) == null) continue;
       const q = this.pos(r, c);
-      if (p === 0 ? r === 0 : p === 3 ? r === swept : p === 4 ? path.some((b, i) => i > 0 && near(path[i - 1], b, q) < 1.25 * R) : (q.x - at.x) ** 2 + (q.y - at.y) ** 2 <= ((p === 2 ? 3.6 : 4.2) * R) ** 2) out.push([r, c]);
+      if (p === 0 ? r === 0 : p === 4 ? r === swept : p === 3 ? path.some((b, i) => i > 0 && near(path[i - 1], b, q) < 1.25 * R) : (q.x - at.x) ** 2 + (q.y - at.y) ** 2 <= ((p === 2 ? 3.6 : 4.2) * R) ** 2) out.push([r, c]);
     }
     return out;
   }
@@ -134,7 +134,7 @@ export class Board {
       if (x < R) { x = 2 * R - x; dx = -dx; path.push({ x: R, y }); }
       if (x > WIDTH - R) { x = 2 * (WIDTH - R) - x; dx = -dx; path.push({ x: WIDTH - R, y }); }
       let touching = y <= R;
-      if (!touching && this.loaded !== 4) {   // the Drill only stops at the top
+      if (!touching && this.loaded !== 3) {   // the Drill only stops at the top
         const rApprox = Math.round((y - R) / ROW_H);
         for (let rr = Math.max(0, rApprox - 1); rr <= rApprox + 1 && !touching; rr++) {
           for (let c = 0; c < this.rowLen(rr); c++) {
@@ -146,7 +146,7 @@ export class Board {
       }
       if (touching) {
         path.push({ x, y });
-        const cell = this.loaded === 4 ? { row: 0, col: Math.max(0, Math.min(this.rowLen(0) - 1, Math.round((x - this.pos(0, 0).x) / (2 * R)))) } : this.snap(x, y);
+        const cell = this.loaded === 3 ? { row: 0, col: Math.max(0, Math.min(this.rowLen(0) - 1, Math.round((x - this.pos(0, 0).x) / (2 * R)))) } : this.snap(x, y);
         return cell ? { ...cell, path } : null;
       }
     }
@@ -224,7 +224,7 @@ export class Board {
     } else {
       popped = cells.map(([r, k]) => ({ row: r, col: k, c: this.get(r, k)! }));
       for (const q of popped) this.grid[q.row][q.col] = null;
-      if (p === 4) popped.reverse();   // the Drill meets the lowest first
+      if (p === 3) popped.reverse();   // the Drill meets the lowest first
     }
     if (p === 0) { this.grid.shift(); this.parity = 1 - this.parity; }
     const dropped = popped.length ? this.dropFloating() : [];

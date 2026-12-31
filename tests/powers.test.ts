@@ -53,18 +53,19 @@ describe('special bubbles', () => {
     expect(b.fire(0)!.popped.length).toBeGreaterThan(r.painted.length);
   });
   it('Sweep clears its row', () => {
-    const b = board(4, 3); b.grid[3] = b.grid[3].map((v, c) => (c === 5 || c === 4 ? null : v)); const r = b.place(3, 5);
+    const b = board(4, 4); b.grid[3] = b.grid[3].map((v, c) => (c === 5 || c === 4 ? null : v)); const r = b.place(3, 5);
     expect(r.popped.every(p => p.row === 3)).toBe(true); expect(r.popped.length).toBe(b.rowLen(3) - 2);
   });
   it('Sweep fired at the bottom of the board clears the row it strikes', () => {
-    for (const a of [-0.6, 0, 0.4]) { const b = board(4, 3), r = b.fire(a)!; expect(r.row).toBe(4); expect(r.popped.length).toBe(b.rowLen(3)); expect(r.popped.every(p => p.row === 3)).toBe(true); }
+    for (const a of [-0.6, 0, 0.4]) { const b = board(4, 4), r = b.fire(a)!; expect(r.row).toBe(4); expect(r.popped.length).toBe(b.rowLen(3)); expect(r.popped.every(p => p.row === 3)).toBe(true); }
   });
   it('one that hits nothing keeps its jar', () => {
     const b = board(1, 1); b.grid = [Array.from({ length: COLS }, (_, c) => (c === 0 ? 0 : null))];
     expect(b.place(0, 8).popped.length).toBe(0); expect(b.jars[1]).toBe(JAR); expect(b.loaded).toBeNull();
   });
+  it('Drill is one of the jars you have from the first level', () => { expect(POWERS.slice(0, new Board(1, 1).colors).map(p => p.name)).toContain('Drill'); });
   it('Drill goes through to the top', () => {
-    const b = board(7, 4), l = b.trace(0.1)!;
+    const b = board(7, 3), l = b.trace(0.1)!;
     expect(l.path[l.path.length - 1].y).toBeLessThanOrEqual(R);
     expect(new Set(b.fire(0.1)!.popped.map(p => p.row)).size).toBe(7);
   });
@@ -72,7 +73,7 @@ describe('special bubbles', () => {
   it('every one of them can clear the last bubbles, and none can end a game by itself', () => {
     for (let p = 0; p < POWERS.length; p++) {
       const b = board(1, p as Power); b.grid = [Array.from({ length: COLS }, (_, c) => (c === 5 ? 0 : null))]; b.current = 0;
-      const r = b.place(p === 3 ? 0 : 1, p === 3 ? 4 : 5, [{ x: b.pos(0, 5).x, y: 30 }, { x: b.pos(0, 5).x, y: 1 }]);
+      const r = b.place(p === 4 ? 0 : 1, p === 4 ? 4 : 5, [{ x: b.pos(0, 5).x, y: 30 }, { x: b.pos(0, 5).x, y: 1 }]);
       if (p !== 2) expect(r.cleared).toBe(true);
       const low = board(ROWS_MAX, p as Power); if (p !== 2) expect(low.place(ROWS_MAX, 5, [{ x: 11, y: 30 }, { x: 11, y: 1 }]).over).toBe(false);
     }

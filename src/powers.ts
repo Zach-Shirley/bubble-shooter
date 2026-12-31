@@ -6,7 +6,7 @@ export const POWERS: { name: string; does: string; colour: string }[] = [
   { name: 'Balloon', does: 'takes off the top row and lifts everything up', colour: 'pink' },
   { name: 'Rainbow', does: 'pops every group it touches', colour: 'yellow' },
   { name: 'Paint', does: 'turns the bubbles around it into your colour', colour: 'blue' },
-  { name: 'Sweep', does: 'clears the whole row it hits', colour: 'green' },
-  { name: 'Drill', does: 'goes straight through everything', colour: 'purple' },
+  { name: 'Drill', does: 'goes straight through everything', colour: 'green' },
+  { name: 'Sweep', does: 'clears the whole row it hits', colour: 'purple' },
   { name: 'Bomb', does: 'clears everything near where it lands', colour: 'orange' },
 ];
